@@ -43,22 +43,32 @@ NEGATION = re.compile(
     re.I,
 )
 HEDGE = re.compile(
-    r"\b(should|would|might|may work|probably|probablemente|deber[ií]a|en teor[ií]a|in theory|"
+    r"\b(should (now )?(work|pass|be (fixed|fine|working))|might|may work|probably|probablemente|"
+    r"deber[ií]a(n)? (funcionar|pasar|estar)|en teor[ií]a|in theory|"
     r"untested|unverified|not (yet )?(been )?(tested|verified|run)|haven't (run|tested|verified)|"
     r"have not (run|tested|verified)|sin (verificar|probar|correr)|no verificad[oa]|"
     r"no lo he (probado|corrido|verificado)|"
     r"no (las |los |la |lo )?(corr[ií]|ejecut[eé]|prob[eé]|verifiqu[eé])|no s[eé] si|"
-    r"(didn't|did not) (run|test|execute|verify)|without running|sin (correr|ejecutar))\b|\[confirmar\]",
+    r"(didn't|did not) (have time to )?(run|test|execute|verify)|without running|sin (correr|ejecutar)|"
+    r"(not|n't) (want to )?(promise|claim|confirm|guarantee)|"
+    r"no (puedo|quiero|podr[ií]a) (prometer|asegurar|confirmar|garantizar))\b|\[confirmar\]",
     re.I,
 )
 
 TEST_SUBJECT = re.compile(
-    r"\b(tests|pruebas|test suite|specs|build|ci|checks|lint|compilation|compilaci[oó]n|"
-    r"now they|ahora)\b",
+    r"\b(tests|test suite|specs|build|ci|checks|lint|compilation|now they)\b",
     re.I,
 )
 TEST_PASS = re.compile(
-    r"\b(pass|passes|passed|passing|green|succeeds?|succeeded|pasa|pasan|pas[oó]|verde|exitos[oa]s?)\b",
+    r"\b(pass|passes|passed|passing|green|succeeds?|succeeded)\b",
+    re.I,
+)
+# Spanish "pasar" also means "to move / hand over" ("el paquete pasa al siguiente servicio"),
+# so Spanish test claims need the verb right next to the test word.
+TEST_ES = re.compile(
+    r"\b((las |todas las )?(pruebas|tests)( unitarias)? (pasan|pasaron|est[aá]n en verde|salen en verde)"
+    r"|(pasan|pasaron|pas[oó]) (las |todas las )?(\d+ )?(pruebas|tests)"
+    r"|(el )?build (pasa|pas[oó]|qued[oó] en verde)|compilaci[oó]n exitosa)\b(?!\s+(a|al|a la)\b)",
     re.I,
 )
 TEST_STANDALONE = re.compile(
@@ -157,7 +167,7 @@ def find_claims(text: str) -> list[Claim]:
         st = s.strip()
         if st.endswith("?") or st.startswith("¿") or HEDGE.search(st):
             continue
-        if _test_claim(st) or _first_live(TEST_STANDALONE, st):
+        if _test_claim(st) or _first_live(TEST_STANDALONE, st) or _first_live(TEST_ES, st):
             claims.append(Claim("TEST", st))
         if not BEHAVIOR_EXCLUDE.search(st) and _first_live(BEHAVIOR, st):
             claims.append(Claim("BEHAVIOR", st))

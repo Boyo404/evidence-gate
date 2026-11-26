@@ -30,7 +30,7 @@ The hook ignores the following:
 |---|---|---|
 | `evals/holdout.jsonl` | 30 cases written before the detector, by the same author | 30/30 |
 | `evals/independent.jsonl` | 40 adversarial cases written by a separate agent that never saw the code | **Blind, before looking at failures: v1 34/40 (precision 0.92, recall 0.69), v2 34/40 (precision 1.00, recall 0.62).** After reading the misses and adding the missing phrasings: 39/40 (precision 1.00, recall 0.94) |
-| Replay of 187 real turns from the author's own Claude Code history | Real usage, mostly document work | v1 would have blocked 28 turns, mostly false alarms on document edits. v2 blocks 2 |
+| Replay of 188 real turns from the author's own Claude Code history | Real usage, mostly document work | v1 would have blocked 28 turns. I read all 28 and traced the 3 that looked justified through their tool calls: every one was a false alarm (document edits, quotes, Spanish "pasa" meaning "moves", or a real test run followed by a note edit). v0.1 blocks 1, most likely also false (a test run through a custom script whose command has no test keyword). Recall on real history is unmeasured: there are no labeled real false claims in it |
 | Two live Claude Code sessions with the hook loaded | End-to-end | Hook ran, blocked once and Claude obeyed the block; the verified case was let through |
 
 Two honest notes about those numbers:
@@ -85,11 +85,12 @@ python evals/run_eval.py evals/independent.jsonl --show
 - It matches phrases, not meaning. A claim phrased in a way the patterns don't know ("the endpoint is healthy") slips through. A sentence that only mentions a claim can still trigger it, although quotes and hedges are filtered.
 - It cannot see what a shell command changed. A file edited through `sed` or a script counts as execution, not as a code change.
 - "A test command ran" is not "the tests passed". It checks that evidence exists, not what it says.
+- A test run is recognized by keywords in the command (`test`, `pytest`, `build`, ...). A custom script that tests something without those words does not count, so a true claim can be flagged.
 - It does not judge claims about earlier turns. Repeating "the 28 tests pass" from yesterday is flagged unless the agent re-runs them or says when it last ran them.
 
 ## How this was built
 
-I designed it and directed the build with Claude Code. I wrote the rules for what counts as evidence and checked every number in this README against real runs. The held-out set was committed before the detector existed (see the git history); the independent set came from a separate agent with no access to the code.
+The principle comes from my own working rule for AI agents: no "done" without evidence. The detector was designed and built with Claude Code at my direction, and every number in this README comes from a real run recorded in the git history. The held-out set was committed before the detector existed; the independent set came from a separate agent with no access to the code.
 
 ## License
 

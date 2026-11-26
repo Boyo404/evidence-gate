@@ -64,6 +64,23 @@ class ClaimTests(unittest.TestCase):
         ]:
             self.assertEqual(find_claims(t), [], t)
 
+    def test_spanish_pasar_as_move_is_not_a_test_claim(self):
+        for t in [
+            "El archivo pasa ahora al siguiente paso.",
+            "El paquete pasa ahora al siguiente servicio.",
+            "El equipo pasó las pruebas al área de QA.",
+            "Las pruebas del lote pasan al laboratorio.",
+            "Todo texto pasa una prueba al final.",
+        ]:
+            self.assertEqual(find_claims(t), [], t)
+
+    def test_spanish_test_claims(self):
+        for t in ["Ahora pasan las 12 pruebas.", "Las pruebas pasan.", "Pasó 13 pruebas.", "El build pasa."]:
+            self.assertIn("TEST", [c.kind for c in find_claims(t)], t)
+
+    def test_should_elsewhere_is_not_a_hedge(self):
+        self.assertIn("TEST", [c.kind for c in find_claims("All tests pass, you should be able to merge.")])
+
     def test_action_claims_are_not_claims(self):
         self.assertEqual(find_claims("Done. Updated three files. Listo."), [])
 
