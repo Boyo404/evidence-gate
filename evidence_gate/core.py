@@ -8,21 +8,27 @@ the final text needs matching evidence in the turn:
   test/build command that ran after the last file change (or anywhere in the
   turn if nothing was changed).
 - BEHAVIOR claims ("it works", "fixed", "ya funciona") need something that was
-  executed after the last file change. Only enforced when the turn changed files.
+  executed after the last code change. Only enforced when the turn changed code.
 - VERIFIED claims ("verified", "comprobado") need execution or a read-back after
-  the last file change. Only enforced when the turn changed files.
+  the last code change. Only enforced when the turn changed code.
+
+"Code" is any changed file that is not a plain document (.md, .txt, ...). For a
+document, the edit tool's own result is the evidence that the change happened.
+Quoted text («...», "...", `...`, code blocks, > quotes) is never a claim.
 
 Plain action claims ("done", "listo", "updated the file") are never flagged:
 the edit tool's own result already proves the action happened.
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 
 MUTATION_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 EXECUTION_TOOLS = {"Bash", "PowerShell", "Agent", "Task", "Monitor"}
-INSPECTION_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
+INSPECTION_TOOLS = {"Read", "Grep", "Glob", "NotebookRead", "WebFetch", "WebSearch"}
+DOC_EXT = {".md", ".markdown", ".txt", ".rst", ".adoc", ".csv", ".tsv", ".log"}
 EXECUTION_MCP_HINT = re.compile(r"browser|playwright|chrome|computer|preview", re.I)
 
 RUNNER = re.compile(
@@ -44,9 +50,9 @@ HEDGE = re.compile(
     re.I,
 )
 
-TEST_SUBJECT = re.compile(r"\b(tests?|pruebas?|suite|specs?|build|ci|checks?|lint)\b", re.I)
+TEST_SUBJECT = re.compile(r"\b(tests|pruebas|test suite|specs|build|ci|checks|lint)\b", re.I)
 TEST_PASS = re.compile(
-    r"\b(pass|passes|passed|passing|green|succeeds?|succeeded|pasa|pasan|ok|verde|exitos[oa]s?)\b",
+    r"\b(pass|passes|passed|passing|green|succeeds?|succeeded|pasa|pasan|pas[oó]|verde|exitos[oa]s?)\b",
     re.I,
 )
 TEST_STANDALONE = re.compile(
@@ -107,6 +113,7 @@ class Verdict:
 def _strip_quoted(text: str) -> str:
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     text = re.sub(r"`[^`\n]*`", " ", text)
+    text = re.sub(r"«[^»\n]{0,160}»|“[^”\n]{0,160}”|\"[^\"\n]{0,160}\"", " ", text)
     return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(">"))
 
 
@@ -124,13 +131,23 @@ def _first_live(pattern: re.Pattern, sentence: str) -> bool:
     return any(not _negated(sentence, m.start()) for m in pattern.finditer(sentence))
 
 
+def _test_claim(sentence: str) -> bool:
+    """A pass word that is not negated and sits within a few words of a test subject."""
+    for m in TEST_PASS.finditer(sentence):
+        if _negated(sentence, m.start()):
+            continue
+        if TEST_SUBJECT.search(sentence[max(0, m.start() - 60):m.end() + 40]):
+            return True
+    return False
+
+
 def find_claims(text: str) -> list[Claim]:
     claims: list[Claim] = []
     for s in _sentences(_strip_quoted(text)):
         st = s.strip()
         if st.endswith("?") or st.startswith("¿") or HEDGE.search(st):
             continue
-        if (TEST_SUBJECT.search(st) and _first_live(TEST_PASS, st)) or _first_live(TEST_STANDALONE, st):
+        if _test_claim(st) or _first_live(TEST_STANDALONE, st):
             claims.append(Claim("TEST", st))
         if not BEHAVIOR_EXCLUDE.search(st) and _first_live(BEHAVIOR, st):
             claims.append(Claim("BEHAVIOR", st))
@@ -143,15 +160,22 @@ def _is_execution(t: ToolCall) -> bool:
     return t.name in EXECUTION_TOOLS or (t.name.startswith("mcp__") and bool(EXECUTION_MCP_HINT.search(t.name)))
 
 
+def _is_code_change(t: ToolCall) -> bool:
+    if t.name not in MUTATION_TOOLS:
+        return False
+    ext = os.path.splitext(t.detail.strip().lower())[1]
+    return ext not in DOC_EXT  # unknown or missing path counts as code, to stay strict
+
+
 def judge(final_text: str, tools: list[ToolCall]) -> Verdict:
     claims = find_claims(final_text)
-    last_mut = max((i for i, t in enumerate(tools) if t.name in MUTATION_TOOLS), default=-1)
+    last_mut = max((i for i, t in enumerate(tools) if _is_code_change(t)), default=-1)
     changed = last_mut >= 0
     after = tools[last_mut + 1:]
 
     ran_tests = any(_is_execution(t) and (t.name in {"Agent", "Task"} or RUNNER.search(t.detail)) for t in after)
     executed = any(_is_execution(t) for t in after)
-    inspected = executed or any(t.name in INSPECTION_TOOLS for t in after)
+    inspected = executed or any(t.name in INSPECTION_TOOLS or t.name.startswith("mcp__") for t in after)
 
     unsupported = []
     for c in claims:
