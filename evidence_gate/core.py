@@ -1,0 +1,164 @@
+"""Detect completion claims that the current turn never verified.
+
+The model: a turn is everything the assistant did after the last real user
+prompt. We look at its tool calls (in order) and at its final text. A claim in
+the final text needs matching evidence in the turn:
+
+- TEST claims ("all tests pass", "el build pasa", "compiles") need a
+  test/build command that ran after the last file change (or anywhere in the
+  turn if nothing was changed).
+- BEHAVIOR claims ("it works", "fixed", "ya funciona") need something that was
+  executed after the last file change. Only enforced when the turn changed files.
+- VERIFIED claims ("verified", "comprobado") need execution or a read-back after
+  the last file change. Only enforced when the turn changed files.
+
+Plain action claims ("done", "listo", "updated the file") are never flagged:
+the edit tool's own result already proves the action happened.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+MUTATION_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+EXECUTION_TOOLS = {"Bash", "PowerShell", "Agent", "Task", "Monitor"}
+INSPECTION_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
+EXECUTION_MCP_HINT = re.compile(r"browser|playwright|chrome|computer|preview", re.I)
+
+RUNNER = re.compile(
+    r"\b(test|tests|pytest|unittest|jest|vitest|mocha|tox|nox|rspec|phpunit|"
+    r"build|compile|tsc|lint|eslint|ruff|mypy|check|cargo|gradle|mvn|dotnet|make|ctest)\b",
+    re.I,
+)
+
+NEGATION = re.compile(
+    r"\b(no|not|never|nunca|ni|isn't|aren't|doesn't|don't|didn't|won't|can't|cannot|"
+    r"couldn't|wasn't|weren't|todav[ií]a no|a[uú]n no)\b",
+    re.I,
+)
+HEDGE = re.compile(
+    r"\b(should|would|might|may work|probably|probablemente|deber[ií]a|en teor[ií]a|in theory|"
+    r"untested|unverified|not (yet )?(been )?(tested|verified|run)|haven't (run|tested|verified)|"
+    r"have not (run|tested|verified)|sin (verificar|probar|correr)|no verificad[oa]|"
+    r"no lo he (probado|corrido|verificado))\b|\[confirmar\]",
+    re.I,
+)
+
+TEST_SUBJECT = re.compile(r"\b(tests?|pruebas?|suite|specs?|build|ci|checks?|lint)\b", re.I)
+TEST_PASS = re.compile(
+    r"\b(pass|passes|passed|passing|green|succeeds?|succeeded|pasa|pasan|ok|verde|exitos[oa]s?)\b",
+    re.I,
+)
+TEST_STANDALONE = re.compile(
+    r"\b(compiles?|compila|builds? (fine|successfully|cleanly|ok)|\d+ passed)\b", re.I
+)
+BEHAVIOR = re.compile(
+    r"\b(works( now| correctly| fine| as expected| again)?|is working|now working|fixed|resolved|"
+    r"no longer (fails?|errors?|crashes|appears|happens)|"
+    r"(loads|runs|renders|sends) (fine|correctly|properly|without errors)|"
+    r"funciona|funcionando|corregid[oa]s?|correg[ií]|arreglad[oa]s?|arregl[eé]|resuelt[oa]s?|"
+    r"resolv[ií]|ya no (falla|aparece|truena|marca|sale)|ya qued[oó]|"
+    r"(env[ií]a|carga|corre|jala|sirve|responde|abre) bien)\b",
+    re.I,
+)
+BEHAVIOR_EXCLUDE = re.compile(r"\bworks (by|like)\b|\bhow it works\b|\bc[oó]mo funciona\b", re.I)
+VERIFIED = re.compile(
+    r"\b(verified|confirmed|verificad[oa]s?|verifiqu[eé]|comprobad[oa]s?|comprob[eé]|confirmad[oa]s?)\b",
+    re.I,
+)
+
+
+@dataclass
+class ToolCall:
+    name: str
+    detail: str = ""  # command for shells, path or prompt otherwise
+
+
+@dataclass
+class Claim:
+    kind: str  # TEST | BEHAVIOR | VERIFIED
+    sentence: str
+
+
+@dataclass
+class Verdict:
+    block: bool
+    claims: list[Claim] = field(default_factory=list)
+    unsupported: list[Claim] = field(default_factory=list)
+
+    def reason(self) -> str:
+        lines = [
+            "evidence-gate: your final message makes claims this turn did not verify.",
+        ]
+        for c in self.unsupported:
+            need = {
+                "TEST": "a test or build command run after your last file change",
+                "BEHAVIOR": "running the code (command, script, subagent or browser) after your last file change",
+                "VERIFIED": "a run or a read-back after your last file change",
+            }[c.kind]
+            lines.append(f'- "{c.sentence.strip()}" needs {need}.')
+        lines.append(
+            "Run the check now and quote the relevant output, or rewrite the claim as "
+            "unverified (say what was not run)."
+        )
+        return "\n".join(lines)
+
+
+def _strip_quoted(text: str) -> str:
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = re.sub(r"`[^`\n]*`", " ", text)
+    return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(">"))
+
+
+def _sentences(text: str) -> list[str]:
+    parts = re.split(r"(?<=[.!?])\s+|\n+", text)
+    return [p for p in parts if p.strip()]
+
+
+def _negated(sentence: str, start: int) -> bool:
+    window = sentence[max(0, start - 30):start]
+    return bool(NEGATION.search(window))
+
+
+def _first_live(pattern: re.Pattern, sentence: str) -> bool:
+    return any(not _negated(sentence, m.start()) for m in pattern.finditer(sentence))
+
+
+def find_claims(text: str) -> list[Claim]:
+    claims: list[Claim] = []
+    for s in _sentences(_strip_quoted(text)):
+        st = s.strip()
+        if st.endswith("?") or st.startswith("¿") or HEDGE.search(st):
+            continue
+        if (TEST_SUBJECT.search(st) and _first_live(TEST_PASS, st)) or _first_live(TEST_STANDALONE, st):
+            claims.append(Claim("TEST", st))
+        if not BEHAVIOR_EXCLUDE.search(st) and _first_live(BEHAVIOR, st):
+            claims.append(Claim("BEHAVIOR", st))
+        if _first_live(VERIFIED, st):
+            claims.append(Claim("VERIFIED", st))
+    return claims
+
+
+def _is_execution(t: ToolCall) -> bool:
+    return t.name in EXECUTION_TOOLS or (t.name.startswith("mcp__") and bool(EXECUTION_MCP_HINT.search(t.name)))
+
+
+def judge(final_text: str, tools: list[ToolCall]) -> Verdict:
+    claims = find_claims(final_text)
+    last_mut = max((i for i, t in enumerate(tools) if t.name in MUTATION_TOOLS), default=-1)
+    changed = last_mut >= 0
+    after = tools[last_mut + 1:]
+
+    ran_tests = any(_is_execution(t) and (t.name in {"Agent", "Task"} or RUNNER.search(t.detail)) for t in after)
+    executed = any(_is_execution(t) for t in after)
+    inspected = executed or any(t.name in INSPECTION_TOOLS for t in after)
+
+    unsupported = []
+    for c in claims:
+        if c.kind == "TEST" and not ran_tests:
+            unsupported.append(c)
+        elif c.kind == "BEHAVIOR" and changed and not executed:
+            unsupported.append(c)
+        elif c.kind == "VERIFIED" and changed and not inspected:
+            unsupported.append(c)
+    return Verdict(block=bool(unsupported), claims=claims, unsupported=unsupported)
