@@ -81,6 +81,18 @@ class ClaimTests(unittest.TestCase):
     def test_should_elsewhere_is_not_a_hedge(self):
         self.assertIn("TEST", [c.kind for c in find_claims("All tests pass, you should be able to merge.")])
 
+    def test_descriptive_pass_and_compile_are_not_claims(self):
+        for t in ["The build script passes the version flag to the compiler.",
+                  "Webpack compiles your modules into a single bundle.",
+                  "If the tests pass, I will open the PR."]:
+            self.assertFalse(judge(t, []).block, t)
+
+    def test_negation_and_hedge_elsewhere_do_not_hide_a_claim(self):
+        for t in ["No errors, all tests pass.",
+                  "All tests pass, so the bug is probably in the deploy step.",
+                  "The crash doesn't happen anymore; it works now."]:
+            self.assertTrue(judge(t, [ToolCall("Edit", "app.py")]).block, t)
+
     def test_action_claims_are_not_claims(self):
         self.assertEqual(find_claims("Done. Updated three files. Listo."), [])
 

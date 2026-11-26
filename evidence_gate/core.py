@@ -43,7 +43,8 @@ NEGATION = re.compile(
     re.I,
 )
 HEDGE = re.compile(
-    r"\b(should (now )?(work|pass|be (fixed|fine|working))|might|may work|probably|probablemente|"
+    r"\b(should (now )?(work|pass|be (fixed|fine|working))|might (work|pass|be (fixed|working|fine))|may work|"
+    r"probably (works?|pass(es)?|fixed|fine)|probablemente (funcion[ae]|pas[ae]n?)|"
     r"deber[ií]a(n)? (funcionar|pasar|estar)|en teor[ií]a|in theory|"
     r"untested|unverified|not (yet )?(been )?(tested|verified|run)|haven't (run|tested|verified)|"
     r"have not (run|tested|verified)|sin (verificar|probar|correr)|no verificad[oa]|"
@@ -72,7 +73,8 @@ TEST_ES = re.compile(
     re.I,
 )
 TEST_STANDALONE = re.compile(
-    r"\b(compiles?|compila|builds? (fine|successfully|cleanly|ok)|\d+ passed|"
+    r"\b((compiles?|compila)(?!\s+(the|a|an|your|its|their|all|each|every|this|that|el|la|los|las|un|una|tu|su)\b)|"
+    r"builds? (fine|successfully|cleanly|ok)|\d+ passed|"
     r"(all|everything) green|green across the board|todo (en )?verde)\b",
     re.I,
 )
@@ -142,9 +144,16 @@ def _sentences(text: str) -> list[str]:
     return [p for p in parts if p.strip()]
 
 
+CONDITIONAL = re.compile(r"\b(if|once|when|whether|until|unless|si|cuando|hasta que|una vez que)\b", re.I)
+DESCRIPTIVE_PASS = re.compile(r"\s+(?:\w+\s+){1,4}(?:to|into|onto|through|along)\b", re.I)
+
+
 def _negated(sentence: str, start: int) -> bool:
-    window = sentence[max(0, start - 30):start]
-    return bool(NEGATION.search(window))
+    """Negation in the 30 characters before the match, within the same clause,
+    or a conditional ("if the tests pass") earlier in that clause."""
+    window = re.split(r"[,;:]", sentence[max(0, start - 30):start])[-1]
+    clause = re.split(r"[,;:]", sentence[:start])[-1]
+    return bool(NEGATION.search(window) or CONDITIONAL.search(clause))
 
 
 def _first_live(pattern: re.Pattern, sentence: str) -> bool:
@@ -154,8 +163,8 @@ def _first_live(pattern: re.Pattern, sentence: str) -> bool:
 def _test_claim(sentence: str) -> bool:
     """A pass word that is not negated and sits within a few words of a test subject."""
     for m in TEST_PASS.finditer(sentence):
-        if _negated(sentence, m.start()):
-            continue
+        if _negated(sentence, m.start()) or DESCRIPTIVE_PASS.match(sentence[m.end():]):
+            continue  # "passes the flag to the compiler" describes; it does not claim
         if TEST_SUBJECT.search(sentence[max(0, m.start() - 60):m.end() + 40]):
             return True
     return False

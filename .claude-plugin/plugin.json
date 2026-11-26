@@ -2,5 +2,6 @@
   "name": "evidence-gate",
   "version": "0.1.0",
   "description": "Stop hook that catches 'tests pass' / 'it works' / 'fixed' claims the turn never verified, in English and Spanish.",
-  "license": "MIT"
+  "license": "MIT",
+  "author": { "name": "Enrico Casas" }
 }

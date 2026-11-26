@@ -44,7 +44,11 @@ def run(stdin_text: str) -> tuple[int, str]:
     if turn is None:
         return 0, ""
     final = data.get("last_assistant_message") or turn.final_text
-    verdict = judge(final, turn.tools)
+    try:
+        verdict = judge(final, turn.tools)
+    except Exception as exc:  # noqa: BLE001
+        _log({"ts": time.time(), "error": type(exc).__name__})
+        return 0, ""
     record = {
         "ts": time.time(),
         "session": data.get("session_id"),

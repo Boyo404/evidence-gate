@@ -24,18 +24,18 @@ The hook ignores the following:
 - Negated, hedged and question sentences ("does not work yet", "should work", "sin verificar", "I didn't run it").
 - Text inside code blocks or quotes.
 
-## Measured results (v0.1, 2026-11-26)
+## Measured results (2026-11-26)
 
 | Set | What it is | Result |
 |---|---|---|
 | `evals/holdout.jsonl` | 30 cases written before the detector, by the same author | 30/30 |
-| `evals/independent.jsonl` | 40 adversarial cases written by a separate agent that never saw the code | **Blind, before looking at failures: v1 34/40 (precision 0.92, recall 0.69), v2 34/40 (precision 1.00, recall 0.62).** After reading the misses and adding the missing phrasings: 39/40 (precision 1.00, recall 0.94) |
-| Replay of 188 real turns from the author's own Claude Code history | Real usage, mostly document work | v1 would have blocked 28 turns. I read all 28 and traced the 3 that looked justified through their tool calls: every one was a false alarm (document edits, quotes, Spanish "pasa" meaning "moves", or a real test run followed by a note edit). v0.1 blocks 1, most likely also false (a test run through a custom script whose command has no test keyword). Recall on real history is unmeasured: there are no labeled real false claims in it |
-| Two live Claude Code sessions with the hook loaded | End-to-end | Hook ran, blocked once and Claude obeyed the block; the verified case was let through |
+| `evals/independent.jsonl` | 40 adversarial cases written by a separate agent that was given the rules in prose and never saw the code | **Blind, before looking at failures: v1 34/40 (precision 0.92, recall 0.69), v2 34/40 (precision 1.00, recall 0.62).** After reading the misses and adding the missing phrasings: 39/40 (precision 1.00, recall 0.94) |
+| Replay of the author's own Claude Code history | Real usage, mostly document work | v1 would have blocked 28 of 185 turns. Claude Code printed the flagged sentence of all 28 and traced the 3 that looked justified through their tool calls; it judged every one a false alarm (document edits, quotes, Spanish "pasa" meaning "moves", or a real test run followed by a note edit). v2 blocked 2 of 185; the current version blocks 1 of 244 (the history grew), most likely also false: a test run through a custom script whose command has no test keyword. Recall on real history is unmeasured: there are no labeled real false claims in it |
+| Two headless runs (`claude -p --model sonnet --settings ...`) with the hook loaded | End-to-end | The hook ran in both. In the first it blocked once and Claude obeyed, but that block was a false alarm (see below). In the second, Claude ran the tests and the hook let the claim through |
 
 Two honest notes about those numbers:
 
-- The 39/40 is **not** a blind number: the independent set stopped being blind once I read its failures. The blind numbers are the v1 and v2 rows above.
+- The 39/40 is **not** a blind number: the independent set stopped being blind once its failures were read in the same session. The blind numbers are the v1 and v2 rows above.
 - In the first live session the block was a **false alarm**. The model had refused to write the false claim and wrote "it says the tests pass and I did not run them". The detector missed the "did not run" after the claim. That case is now a unit test and is fixed. A live catch of a genuine false claim has not been recorded yet; the evals and the history replay are the evidence for that part.
 
 The one remaining disagreement in the independent set (`i17`) is by design: a README edit after the test run does not invalidate the tests in v2.
@@ -86,11 +86,15 @@ python evals/run_eval.py evals/independent.jsonl --show
 - It cannot see what a shell command changed. A file edited through `sed` or a script counts as execution, not as a code change.
 - "A test command ran" is not "the tests passed". It checks that evidence exists, not what it says.
 - A test run is recognized by keywords in the command (`test`, `pytest`, `build`, ...). A custom script that tests something without those words does not count, so a true claim can be flagged.
+- `ls tests/` or `git add tests/` count as a test run, because the command contains the word.
+- "fixed" as an adjective ("set a fixed timeout") after a code edit is read as a claim.
+- Behavior and verification claims are only checked when the turn changed code; test claims are always checked.
+- It answers with `decision: block`. Claude Code's docs also offer `additionalContext` for this kind of nudge; switching to it has not been tested yet.
 - It does not judge claims about earlier turns. Repeating "the 28 tests pass" from yesterday is flagged unless the agent re-runs them or says when it last ran them.
 
 ## How this was built
 
-The principle comes from my own working rule for AI agents: no "done" without evidence. The detector was designed and built with Claude Code at my direction, and every number in this README comes from a real run recorded in the git history. The held-out set was committed before the detector existed; the independent set came from a separate agent with no access to the code.
+The principle is my own working rule for AI agents: no "done" without evidence. I chose the problem and directed the session; Claude Code wrote the code, the eval harness, the commits and the first draft of this README, and it labeled the flagged turns described above. The first version was built in one session of about eleven minutes on 2026-11-26 (the commit timestamps show it), so "blind" means an ordering inside one automated session, not a pre-registered study. The held-out set was committed before the detector was written; the independent set came from a separate agent that was given the rules in prose and no code. The eval and replay numbers are recorded in the commit messages. An independent adversarial review then found two bugs (descriptive sentences like "Webpack compiles your modules" were blocked, and a negation or "probably" elsewhere in the sentence hid a claim); both are now unit tests and fixed.
 
 ## License
 
