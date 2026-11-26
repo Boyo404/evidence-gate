@@ -26,7 +26,8 @@ def _is_real_prompt(entry: dict) -> bool:
         return False
     content = entry.get("message", {}).get("content")
     if isinstance(content, str):
-        return not content.startswith("<")  # skip command/hook wrappers such as <command-name>
+        # skip command wrappers such as <command-name> and the feedback a Stop hook injects
+        return not content.startswith("<") and not content.startswith("Stop hook feedback:")
     if isinstance(content, list):
         return not any(isinstance(i, dict) and i.get("type") == "tool_result" for i in content)
     return False

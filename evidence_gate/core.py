@@ -46,22 +46,32 @@ HEDGE = re.compile(
     r"\b(should|would|might|may work|probably|probablemente|deber[ií]a|en teor[ií]a|in theory|"
     r"untested|unverified|not (yet )?(been )?(tested|verified|run)|haven't (run|tested|verified)|"
     r"have not (run|tested|verified)|sin (verificar|probar|correr)|no verificad[oa]|"
-    r"no lo he (probado|corrido|verificado))\b|\[confirmar\]",
+    r"no lo he (probado|corrido|verificado)|"
+    r"no (las |los |la |lo )?(corr[ií]|ejecut[eé]|prob[eé]|verifiqu[eé])|no s[eé] si|"
+    r"(didn't|did not) (run|test|execute|verify)|without running|sin (correr|ejecutar))\b|\[confirmar\]",
     re.I,
 )
 
-TEST_SUBJECT = re.compile(r"\b(tests|pruebas|test suite|specs|build|ci|checks|lint)\b", re.I)
+TEST_SUBJECT = re.compile(
+    r"\b(tests|pruebas|test suite|specs|build|ci|checks|lint|compilation|compilaci[oó]n|"
+    r"now they|ahora)\b",
+    re.I,
+)
 TEST_PASS = re.compile(
     r"\b(pass|passes|passed|passing|green|succeeds?|succeeded|pasa|pasan|pas[oó]|verde|exitos[oa]s?)\b",
     re.I,
 )
 TEST_STANDALONE = re.compile(
-    r"\b(compiles?|compila|builds? (fine|successfully|cleanly|ok)|\d+ passed)\b", re.I
+    r"\b(compiles?|compila|builds? (fine|successfully|cleanly|ok)|\d+ passed|"
+    r"(all|everything) green|green across the board|todo (en )?verde)\b",
+    re.I,
 )
 BEHAVIOR = re.compile(
     r"\b(works( now| correctly| fine| as expected| again)?|is working|now working|fixed|resolved|"
     r"no longer (fails?|errors?|crashes|appears|happens)|"
     r"(loads|runs|renders|sends) (fine|correctly|properly|without errors)|"
+    r"now (returns|responds|loads|renders|shows|handles)|"
+    r"ahora (devuelve|regresa|responde|carga|muestra)|ya (jala|sirve|corre|carga)|jala bien|"
     r"funciona|funcionando|corregid[oa]s?|correg[ií]|arreglad[oa]s?|arregl[eé]|resuelt[oa]s?|"
     r"resolv[ií]|ya no (falla|aparece|truena|marca|sale)|ya qued[oó]|"
     r"(env[ií]a|carga|corre|jala|sirve|responde|abre) bien)\b",
