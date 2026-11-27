@@ -63,7 +63,7 @@ On Windows use `py` instead of `python3`.
 Options (environment variables):
 
 - `EVIDENCE_GATE_MODE`: `block` (default), `warn` (shows a message, never blocks) or `off`.
-- `EVIDENCE_GATE_LOG`: a file path. The hook appends one JSON line per decision: claim kinds and counts only, never your text.
+- `EVIDENCE_GATE_LOG`: a file path. The hook appends one JSON line per decision: the session id, claim kinds and counts, never your text.
 
 ## Try it on your own history
 
