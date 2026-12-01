@@ -24,6 +24,21 @@ The hook ignores the following:
 - Negated, hedged and question sentences ("does not work yet", "should work", "sin verificar", "I didn't run it").
 - Text inside code blocks or quotes.
 
+## Example
+
+A sample turn: the agent edited `app/dates.py` and then ended with "Fixed the date parser. All tests pass." without running anything. The hook printed `{"decision": "block", "reason": ...}`. This is the reason text:
+
+```
+evidence-gate: your final message makes claims this turn did not verify.
+- "Fixed the date parser." needs running the code (command, script, subagent or browser) after your last file change.
+- "All tests pass." needs a test or build command run after your last file change.
+Run the check now and quote the relevant output, or rewrite the claim as unverified (say what was not run).
+```
+
+If the agent tries to stop again with the claim still unverified, the hook lets it stop and returns a `systemMessage`: `evidence-gate: claims still unverified after one reminder.` In a second sample transcript, where the turn ran `pytest tests/` after the edit, the hook printed nothing and let the turn end.
+
+The output in this section comes from running `hooks/stop_hook.py` on hand-written sample transcripts on 2026-11-30, not from a live session. The sample transcripts are not included in the repo; the reason text is built by `Verdict.reason()` in `evidence_gate/core.py`.
+
 ## Measured results (2026-11-26)
 
 | Set | What it is | Result |
@@ -95,6 +110,10 @@ python evals/run_eval.py evals/independent.jsonl --show
 ## How this was built
 
 The principle is my own working rule for AI agents: no "done" without evidence. I chose the problem and directed the session; Claude Code wrote the code, the eval harness, the commits and the first draft of this README, and it labeled the flagged turns described above. The first version was built in one session of about eleven minutes on 2026-11-26 (the commit timestamps show it), so "blind" means an ordering inside one automated session, not a pre-registered study. The held-out set was committed before the detector was written; the independent set came from a separate agent that was given the rules in prose and no code. The eval and replay numbers are recorded in the commit messages. An independent adversarial review then found two bugs (descriptive sentences like "Webpack compiles your modules" were blocked, and a negation or "probably" elsewhere in the sentence hid a claim); both are now unit tests and fixed.
+
+## Help
+
+Questions and bug reports: open an issue at https://github.com/Boyo404/evidence-gate/issues.
 
 ## License
 
